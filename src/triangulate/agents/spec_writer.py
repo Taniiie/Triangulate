@@ -102,10 +102,11 @@ def _build_spec_from_json(
     for idx, item in enumerate(raw_clauses, start=1):
         if not isinstance(item, dict):
             raise SpecLintError(f"Clause entry #{idx} is not an object.")
+        raw_text = re.sub(rf"^R{idx}\s*[:.-]?\s*", "", str(item.get("text", "")).strip())
         clauses.append(
             Clause(
                 clause_id=f"R{idx}",
-                text=str(item.get("text", "")).strip(),
+                text=raw_text,
                 observable_behaviour=str(item.get("observable_behaviour", "")).strip(),
                 error_case=(
                     str(item["error_case"]).strip() if item.get("error_case") else None
@@ -149,6 +150,12 @@ def write_spec(
             content=(
                 "You are Spec Writer for Triangulate. Write a pure black-box behavioral "
                 "specification for the feature as numbered requirements R1..Rn.\n"
+                "CRITICAL: You MUST explicitly name the exact PUBLIC API signatures "
+                "(exact new class/function/method names, exact parameter/keyword argument names "
+                "and defaults on existing decorators/classes, e.g. `click.option(..., group='...')` "
+                "or `click.TypedList(item_type, delimiter=',')`, exact CLI flags, exit codes, and "
+                "exact error messages) so an independent Test Writer and Implementers agree on the "
+                "exact names without guessing.\n"
                 "Rules: describe ONLY observable public CLI/API behaviour and error cases. "
                 "NEVER mention internal/private symbols (_names), source file paths (.py), "
                 "implementation hints, or tests.\n"
@@ -199,8 +206,10 @@ def amend_spec(
         role="system",
         content=(
             "You are Spec Writer amending an ambiguous specification after independent "
-            "implementations disagreed. Clarify edge cases via observable black-box rules "
-            "R1..Rn ONLY. NEVER mention private symbols, file paths, implementation hints, or tests.\n"
+            "implementations disagreed. Clarify all ambiguous public API names, exact keyword "
+            "argument/parameter names, default values, CLI flags, exit codes, and error templates "
+            "via observable black-box rules R1..Rn ONLY. NEVER mention private symbols (_names), "
+            "source file paths (.py), implementation hints, or tests.\n"
             "Return JSON ONLY with title, summary, clauses, out_of_scope."
         ),
     )

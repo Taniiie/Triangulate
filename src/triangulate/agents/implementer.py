@@ -50,16 +50,27 @@ _STYLE_GUIDANCE: dict[str, str] = {
 }
 
 
-def _hint_lines_for_missing_find(target: Path, find_text: str, max_chars: int = 2200) -> str:
+def _hint_lines_for_missing_find(target: Path, find_text: str, max_chars: int = 2400) -> str:
     if not target.is_file():
         return ""
     raw = target.read_text(encoding="utf-8", errors="replace")
-    tokens = {
+    def_names = {
+        n.lower()
+        for n in re.findall(r"(?:class|def)\s+([a-zA-Z_][a-zA-Z0-9_]*)", find_text)
+        if n != "__init__"
+    }
+    generic = {"self", "none", "true", "false", "return", "else", "elif", "typing", "str", "list", "dict", "__init__"}
+    tokens = def_names or {
         t.lower()
         for t in re.findall(r"[a-zA-Z_][a-zA-Z0-9_]{3,}", find_text)
-        if t.lower() not in {"self", "none", "true", "false", "return", "else", "elif", "typing"}
+        if t.lower() not in generic
     }
-    return _ast_relevant_excerpt(raw, tokens, max_chars)
+    excerpt = _ast_relevant_excerpt(raw, tokens, max_chars - 350)
+    lines = raw.splitlines()
+    if len(lines) > 20:
+        eof_start = max(0, len(lines) - 12)
+        excerpt += f"\n...\n# End of file (lines {eof_start + 1}-{len(lines)})\n" + "\n".join(lines[eof_start:])
+    return excerpt[:max_chars]
 
 
 def _replace_trimmed_lines(existing: str, find_str: str, replace_str: str) -> str | None:
@@ -81,7 +92,17 @@ def _replace_trimmed_lines(existing: str, find_str: str, replace_str: str) -> st
 
 
 def _init_sandbox_git_baseline(repo_dir: Path, runner: RunnerFn) -> None:
-    if not (repo_dir / ".git").is_dir():
+    has_head = False
+    if (repo_dir / ".git").is_dir():
+        head_probe = runner(
+            ["git", "rev-parse", "--verify", "HEAD"],
+            cwd=repo_dir,
+            timeout_sec=15.0,
+            check=False,
+        )
+        has_head = head_probe.returncode == 0
+    if not has_head:
+        safe_rmtree(repo_dir / ".git")
         runner(["git", "init", "-b", "base"], cwd=repo_dir, timeout_sec=30.0, check=True)
         runner(
             ["git", "-c", "user.name=Triangulate", "-c", "user.email=triangulate@local", "add", "-A"],
@@ -116,12 +137,31 @@ def _apply_payload_in_sandbox(
     *,
     runner: RunnerFn,
 ) -> tuple[str, list[str]]:
+    if isinstance(payload, list):
+        flattened: list[dict[str, Any]] = []
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            if isinstance(item.get("edits"), list):
+                flattened.extend(e for e in item["edits"] if isinstance(e, dict))
+            elif "path" in item:
+                flattened.append(item)
+        payload = {"edits": flattened}
     if not isinstance(payload, dict):
         raise ImplementationError("Implementer output JSON must be an object.")
 
     _init_sandbox_git_baseline(sandbox.repo_dir, runner)
 
     edits = payload.get("edits")
+    if (
+        isinstance(payload.get("replace"), str)
+        and isinstance(edits, list)
+        and len(edits) == 1
+        and isinstance(edits[0], dict)
+        and "find" in edits[0]
+        and "replace" not in edits[0]
+    ):
+        edits = [{**edits[0], "replace": payload["replace"]}]
     patch_text = payload.get("patch")
 
     if isinstance(edits, list) and edits:
@@ -140,6 +180,15 @@ def _apply_payload_in_sandbox(
             if "content" in entry and isinstance(entry["content"], str):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_text(entry["content"], encoding="utf-8", newline="\n")
+            elif isinstance(entry.get("append"), str) and entry["append"].strip():
+                target.parent.mkdir(parents=True, exist_ok=True)
+                prior = target.read_text(encoding="utf-8") if target.is_file() else ""
+                sep = "\n" if prior and not prior.endswith("\n") else ""
+                target.write_text(
+                    prior + sep + entry["append"].lstrip("\n").rstrip() + "\n",
+                    encoding="utf-8",
+                    newline="\n",
+                )
             elif isinstance(entry.get("find"), str) and isinstance(entry.get("replace"), str):
                 existing = target.read_text(encoding="utf-8")
                 find_str = entry["find"]
@@ -159,15 +208,15 @@ def _apply_payload_in_sandbox(
                 target.write_text(updated, encoding="utf-8", newline="\n")
             else:
                 raise ImplementationError(
-                    f"Edit entry for {rel_repo_path!r} must include 'content' or 'find'/'replace'."
+                    f"Edit entry for {rel_repo_path!r} must include 'find'/'replace', 'append', or 'content'."
                 )
             changed.append(rel_repo_path)
     elif isinstance(patch_text, str) and patch_text.strip():
         patch_file = sandbox.write_text("candidate.patch", patch_text)
         try:
             runner(
-                ["git", "apply", "--whitespace=nowarn", str(patch_file)],
-                cwd=sandbox.repo_dir,
+                ["git", "apply", "--whitespace=nowarn", str(patch_file.resolve())],
+                cwd=sandbox.repo_dir.resolve(),
                 timeout_sec=30.0,
                 check=True,
             )
@@ -207,7 +256,7 @@ def generate_implementation(
     *,
     feedback: str | None = None,
     runner: RunnerFn = run_command,
-    max_attempts: int = 2,
+    max_attempts: int = 3,
 ) -> SolutionPatch:
     """Generate and apply a solution patch inside an isolated role sandbox."""
     if sandbox.role != role:
@@ -221,15 +270,25 @@ def generate_implementation(
     last_error = ""
     for attempt in range(1, max_attempts + 1):
         combined_feedback = "\n".join(x for x in (feedback, last_error) if x)
+        if combined_feedback:
+            combined_feedback = (
+                "IMPORTANT: Your sandbox repository resets to the clean UNPATCHED base commit before "
+                "applying edits. Emit ALL changes from scratch against the shown base Repository sources; "
+                "never use 'find' anchors referencing functions/classes created in a previous round.\n"
+                + combined_feedback
+            )
         system_msg = LLMMessage(
             role="system",
             content=(
                 f"You are {role} implementing a feature solely from instruction.md and the "
                 f"base repository. Style directive ({role_cfg.prompt_style}): {style_hint}\n"
-                "You CANNOT see any test files or other solutions.\n"
-                "Return JSON ONLY using verbatim edits (do NOT emit unified diffs or *** Begin Patch):\n"
-                '{"edits": [{"path": "src/click/...", "find": "<exact existing snippet>", "replace": "<new snippet>"}]}\n'
-                'For brand-new files ONLY you may use {"path": "...", "content": "<full file>"}.'
+                "You CANNOT see any test files or other solutions. No browser/tool calls exist; NEVER invoke tools.\n"
+                "Return JSON ONLY using edits (do NOT emit unified diffs or *** Begin Patch):\n"
+                "Edit existing classes/methods directly in place using TINY 1-4 line verbatim 'find'/'replace' anchors (NEVER copy whole 30-line functions into 'find' or 'replace'; never monkey-patch classes at EOF or self-import the current module). Use 'append' only for brand-new top-level classes or helper functions:\n"
+                '1) {"edits": [{"path": "src/click/...", "find": "<exact verbatim lines from below>", "replace": "<new lines>"}]}\n'
+                '2) To append a new class/function/export at EOF: {"edits": [{"path": "src/click/...", "append": "\\n<new python code>\\n"}]}\n'
+                '3) For brand-new files ONLY: {"edits": [{"path": "src/click/...", "content": "<full file>"}]}\n'
+                "You MUST return non-empty 'edits'."
             ),
         )
         user_msg = LLMMessage(
@@ -312,15 +371,16 @@ def apply_patch_to_workdir(
         ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".venv"),
     )
     _init_sandbox_git_baseline(workdir, runner)
-    patch_file = workdir / ".triangulate_apply.patch"
+    workdir_abs = workdir.resolve()
+    patch_file = workdir_abs / ".triangulate_apply.patch"
     patch_file.write_text(patch_diff, encoding="utf-8", newline="\n")
     try:
         runner(
             ["git", "apply", "--whitespace=nowarn", str(patch_file)],
-            cwd=workdir,
+            cwd=workdir_abs,
             timeout_sec=30.0,
             check=True,
         )
     finally:
         patch_file.unlink(missing_ok=True)
-    return workdir
+    return workdir_abs

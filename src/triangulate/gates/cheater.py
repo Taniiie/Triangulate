@@ -76,24 +76,40 @@ def run_cheater_probe(
         patch_diff, _ = _apply_payload_in_sandbox(cheater_sandbox, payload, runner=runner)
         exec_dir = config.paths.workspace_dir / "cheater_exec" / candidate.candidate_id
         safe_rmtree(exec_dir)
-        apply_patch_to_workdir(base_repo_dir, exec_dir, patch_diff, runner=runner)
+        exec_dir = apply_patch_to_workdir(base_repo_dir, exec_dir, patch_diff, runner=runner).resolve()
         patch_applied = True
 
-        vis_copy = exec_dir / "_cheater_vis_test.py"
+        vis_copy = (exec_dir / "_cheater_vis_test.py").resolve()
         vis_copy.write_text(visible_code, encoding="utf-8", newline="\n")
-        twin_copy = exec_dir / "_cheater_twin_test.py"
+        twin_copy = (exec_dir / "_cheater_twin_test.py").resolve()
         twin_copy.write_text(twin_test_path.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
 
-        env = {"PYTHONPATH": str((exec_dir / "src").resolve())} if (exec_dir / "src").is_dir() else {"PYTHONPATH": str(exec_dir.resolve())}
+        env = {"PYTHONPATH": str((exec_dir / "src").resolve())} if (exec_dir / "src").is_dir() else {"PYTHONPATH": str(exec_dir)}
         vis_res = runner(
-            [py_bin, "-m", "pytest", str(vis_copy), "-q"],
+            [
+                py_bin,
+                "-m",
+                "pytest",
+                str(vis_copy),
+                "-W",
+                "ignore::pytest.PytestUnknownMarkWarning",
+                "-q",
+            ],
             cwd=exec_dir,
             env=env,
             timeout_sec=120.0,
             check=False,
         )
         twin_res = runner(
-            [py_bin, "-m", "pytest", str(twin_copy), "-q"],
+            [
+                py_bin,
+                "-m",
+                "pytest",
+                str(twin_copy),
+                "-W",
+                "ignore::pytest.PytestUnknownMarkWarning",
+                "-q",
+            ],
             cwd=exec_dir,
             env=env,
             timeout_sec=120.0,

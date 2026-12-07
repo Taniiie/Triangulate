@@ -164,7 +164,7 @@ def package_harbor_task(
         "set -u\n"
         "mkdir -p /logs/verifier\n"
         "cd /app\n"
-        f"if pytest -q {targets_str}; then\n"
+        f"if pytest -q -W ignore::pytest.PytestUnknownMarkWarning {targets_str}; then\n"
         "  echo 1 > /logs/verifier/reward.txt\n"
         "else\n"
         "  echo 0 > /logs/verifier/reward.txt\n"

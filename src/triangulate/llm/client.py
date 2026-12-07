@@ -148,22 +148,45 @@ class LLMClient:
                 attempt += 1
                 continue
 
+            retry_after = resp.headers.get("retry-after", "").strip()
+            retry_sec_val = 0.0
+            if retry_after:
+                with contextlib.suppress(ValueError):
+                    retry_sec_val = float(retry_after)
+            lower_text = resp.text.lower()
+            is_daily_quota = resp.status_code == 429 and (
+                retry_sec_val > 120.0
+                or any(
+                    marker in lower_text
+                    for marker in ("tokens per day", "requests per day", "daily limit", "(tpd)", "(rpd)")
+                )
+            )
             max_for_status = rate_limit_attempts if resp.status_code == 429 else base_attempts
-            if resp.status_code in {429, 500, 502, 503, 504} and attempt + 1 < max_for_status:
+            if (
+                not is_daily_quota
+                and resp.status_code in {429, 500, 502, 503, 504}
+                and attempt + 1 < max_for_status
+            ):
                 delay = min(2.0**attempt * 2.0, 30.0)
-                if retry_after := resp.headers.get("retry-after", "").strip():
-                    with contextlib.suppress(ValueError):
-                        delay = max(delay, min(max(float(retry_after), 0.5), 60.0))
-                if match := re.search(r"try again in\s+([0-9]+(?:\.[0-9]+)?)\s*(ms|s)", resp.text, re.IGNORECASE):
-                    raw_wait = float(match.group(1))
-                    if match.group(2).lower() == "ms":
+                if retry_sec_val > 0.0:
+                    delay = max(delay, min(max(retry_sec_val, 0.5), 60.0))
+                if match := re.search(
+                    r"try again in\s+(?:([0-9]+)m)?\s*([0-9]+(?:\.[0-9]+)?)\s*(ms|s)",
+                    resp.text,
+                    re.IGNORECASE,
+                ):
+                    mins = int(match.group(1)) if match.group(1) else 0
+                    raw_wait = mins * 60.0 + float(match.group(2))
+                    if match.group(3).lower() == "ms":
                         raw_wait /= 1000.0
-                    delay = max(delay, min(raw_wait + 1.0, 65.0))
+                    delay = max(delay, min(raw_wait + 1.0, 90.0))
                 logger.warning(
                     "llm_http_retry",
                     status_code=resp.status_code,
                     attempt=attempt + 1,
                     delay_sec=round(delay, 2),
+                    retry_after=retry_after or None,
+                    detail=resp.text[:220],
                 )
                 time.sleep(delay)
                 attempt += 1
@@ -270,8 +293,10 @@ class LLMClient:
             resp = self._post_with_retries(url, body=body, headers=headers)
         if (
             resp.status_code == 400
-            and "response_format" in body
-            and "json_validate_failed" in resp.text
+            and (
+                ("response_format" in body and "json_validate_failed" in resp.text)
+                or "tool_use_failed" in resp.text
+            )
         ):
             logger.warning(
                 "llm_json_mode_fallback",
@@ -280,7 +305,16 @@ class LLMClient:
             )
             fallback_body = dict(body)
             fallback_body.pop("response_format", None)
-            fallback_body["max_tokens"] = max(int(fallback_body.get("max_tokens", 4096)), 4096)
+            fallback_body["max_tokens"] = max(int(fallback_body.get("max_tokens", 2048)), 2048)
+            if "tool_use_failed" in resp.text:
+                fallback_msgs = list(fallback_body.get("messages", []))
+                fallback_msgs.append(
+                    {
+                        "role": "user",
+                        "content": "No tool calls exist. Output ONLY raw JSON text directly.",
+                    }
+                )
+                fallback_body["messages"] = fallback_msgs
             resp = self._post_with_retries(url, body=fallback_body, headers=headers)
         if (
             resp.status_code == 413

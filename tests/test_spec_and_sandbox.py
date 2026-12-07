@@ -8,12 +8,13 @@ import pytest
 
 from triangulate.agents.sandbox import (
     SandboxEscapeError,
+    _ast_relevant_excerpt,
     create_role_sandbox,
     create_triangulation_sandboxes,
 )
-from triangulate.agents.spec_writer import lint_spec
+from triangulate.agents.spec_writer import _build_spec_from_json, lint_spec
 from triangulate.agents.test_writer import TestAuditError, validate_clause_citations
-from triangulate.schemas import Clause, Spec
+from triangulate.schemas import BehaviourAxis, Candidate, Clause, Spec
 
 FULL_SHA = "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
 
@@ -200,3 +201,46 @@ def test_test_writer_audit_enforces_single_clause_citation_and_rejects_orphans()
     )
     with pytest.raises(TestAuditError, match="unknown clause"):
         validate_clause_citations(unknown, {"R1", "R2"})
+
+
+def test_ast_excerpt_skips_long_docstrings_and_strips_r_prefix() -> None:
+    src = (
+        "class Command:\n"
+        "    def invoke(self, ctx):\n"
+        '        """Line 1\n'
+        "        Line 2\n"
+        "        Line 3\n"
+        "        Line 4\n"
+        "        Line 5\n"
+        "        Line 6\n"
+        '        """\n'
+        "        return ctx.callback()\n"
+    )
+    excerpt = _ast_relevant_excerpt(src, {"command", "invoke"}, cap=800)
+    assert "def invoke(self, ctx):" in excerpt
+    assert "return ctx.callback()" in excerpt
+    assert "Line 3" not in excerpt
+
+    cand = Candidate(
+        candidate_id="cand_x",
+        repo="click",
+        base_commit=FULL_SHA,
+        title="Feat",
+        rationale="Valid rationale for testing",
+        extension_points=["click.Command"],
+        behaviour_axis=BehaviourAxis.HELP_UX,
+    )
+    spec = _build_spec_from_json(
+        cand,
+        {
+            "title": "Feat",
+            "summary": "Summary of the test feature",
+            "clauses": [
+                {
+                    "text": "R1: First rule.",
+                    "observable_behaviour": "Observable output shown cleanly",
+                }
+            ],
+        },
+    )
+    assert spec.clauses[0].text == "First rule."

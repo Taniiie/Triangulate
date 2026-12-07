@@ -203,3 +203,26 @@ def test_openai_compatible_local_ollama_and_missing_key_checks(tmp_path: Path) -
     ant_client = LLMClient(ant_cfg, env={})
     with pytest.raises(LLMProviderError):
         ant_client.complete("scout", [LLMMessage(role="user", content="ping")])
+
+
+def test_daily_quota_429_fails_fast_without_retrying(tmp_path: Path) -> None:
+    calls = 0
+
+    def handler(_request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            429,
+            headers={"retry-after": "1800"},
+            json={"error": {"message": "Rate limit reached on tokens per day (TPD)"}},
+        )
+
+    cfg = _make_config(tmp_path, "openai-compatible")
+    client = LLMClient(
+        cfg,
+        transport=httpx.MockTransport(handler),
+        env={"OPENAI_API_KEY": "test-key", "OPENAI_BASE_URL": "https://api.groq.com/openai/v1"},
+    )
+    with pytest.raises(LLMProviderError, match="429"):
+        client.complete("scout", [LLMMessage(role="user", content="ping")])
+    assert calls == 1

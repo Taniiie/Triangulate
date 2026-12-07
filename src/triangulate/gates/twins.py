@@ -55,12 +55,21 @@ def _run_pytest_on_dir(
     python_exe: str,
     runner: RunnerFn,
 ) -> bool:
-    test_file = workdir / "_triangulate_twins_test.py"
+    workdir_abs = workdir.resolve()
+    test_file = (workdir_abs / "_triangulate_twins_test.py").resolve()
     test_file.write_text(twin_source, encoding="utf-8", newline="\n")
-    env = {"PYTHONPATH": str((workdir / "src").resolve())} if (workdir / "src").is_dir() else {"PYTHONPATH": str(workdir.resolve())}
+    env = {"PYTHONPATH": str((workdir_abs / "src").resolve())} if (workdir_abs / "src").is_dir() else {"PYTHONPATH": str(workdir_abs)}
     res = runner(
-        [python_exe, "-m", "pytest", str(test_file), "-q"],
-        cwd=workdir,
+        [
+            python_exe,
+            "-m",
+            "pytest",
+            str(test_file),
+            "-W",
+            "ignore::pytest.PytestUnknownMarkWarning",
+            "-q",
+        ],
+        cwd=workdir_abs,
         env=env,
         timeout_sec=120.0,
         check=False,

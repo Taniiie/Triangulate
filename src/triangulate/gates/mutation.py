@@ -17,9 +17,9 @@ from pydantic import BaseModel
 
 from triangulate.agents.implementer import SolutionPatch, apply_patch_to_workdir
 from triangulate.agents.sandbox import RoleSandbox
-from triangulate.agents.test_writer import repair_tests
+from triangulate.agents.test_writer import TestAuditError, repair_tests
 from triangulate.config import TriangulateConfig
-from triangulate.llm.client import LLMClient
+from triangulate.llm.client import LLMClient, LLMProviderError
 from triangulate.logging_utils import get_logger
 from triangulate.repo.runner import RunnerFn, run_command, safe_rmtree
 from triangulate.schemas import Candidate, FailureCase, GateResult, GateStatus, MutationReport, Spec
@@ -278,19 +278,29 @@ def _evaluate_one_mutant(
         mut_dir,
         ignore=shutil.ignore_patterns(".git", "__pycache__", ".pytest_cache", ".venv"),
     )
-    target = mut_dir / mutant.file_path
+    mut_dir_abs = mut_dir.resolve()
+    target = mut_dir_abs / mutant.file_path
     target.write_text(mutant.mutated_source, encoding="utf-8", newline="\n")
 
     staged_tests: list[str] = []
     for idx, tpath in enumerate(test_paths):
-        dest_test = mut_dir / f"_mut_test_{idx}.py"
+        dest_test = (mut_dir_abs / f"_mut_test_{idx}.py").resolve()
         dest_test.write_text(tpath.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
         staged_tests.append(str(dest_test))
 
-    env = {"PYTHONPATH": str((mut_dir / "src").resolve())} if (mut_dir / "src").is_dir() else {"PYTHONPATH": str(mut_dir.resolve())}
+    env = {"PYTHONPATH": str((mut_dir_abs / "src").resolve())} if (mut_dir_abs / "src").is_dir() else {"PYTHONPATH": str(mut_dir_abs)}
     res = runner(
-        [python_exe, "-m", "pytest", *staged_tests, "-q", "-x"],
-        cwd=mut_dir,
+        [
+            python_exe,
+            "-m",
+            "pytest",
+            *staged_tests,
+            "-W",
+            "ignore::pytest.PytestUnknownMarkWarning",
+            "-q",
+            "-x",
+        ],
+        cwd=mut_dir_abs,
         env=env,
         timeout_sec=timeout_sec,
         check=False,
@@ -408,7 +418,16 @@ def run_mutation_gate(
                 "Strengthen boundary/error assertions covering surviving behaviors:\n"
                 + "\n".join(f"- {desc}" for desc in last_report.surviving_descriptions[:10])
             )
-            current_test_path, _ = repair_tests(llm, spec, test_writer_sandbox, feedback)
+            try:
+                current_test_path, _ = repair_tests(llm, spec, test_writer_sandbox, feedback)
+            except (TestAuditError, LLMProviderError, ValueError) as exc:
+                logger.warning(
+                    "mutation_test_repair_failed",
+                    candidate_id=candidate.candidate_id,
+                    attempt=attempt,
+                    error=str(exc),
+                )
+                break
 
     (evidence_dir / "mutation_report.json").write_text(
         last_report.model_dump_json(indent=2), encoding="utf-8"

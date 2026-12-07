@@ -121,6 +121,30 @@ def create_role_sandbox(
     )
 
 
+def _span_without_long_docstring(
+    lines: list[str],
+    node: ast.FunctionDef | ast.AsyncFunctionDef,
+    max_body_lines: int = 34,
+) -> list[tuple[int, int]]:
+    """Return verbatim line ranges for signature + body, skipping 6+ line docstrings."""
+    start = node.lineno - 1
+    end = node.end_lineno or node.lineno
+    if (
+        len(node.body) > 1
+        and isinstance(node.body[0], ast.Expr)
+        and isinstance(node.body[0].value, ast.Constant)
+        and isinstance(node.body[0].value.value, str)
+    ):
+        doc_node = node.body[0]
+        doc_len = (doc_node.end_lineno or doc_node.lineno) - doc_node.lineno + 1
+        if doc_len > 5:
+            sig_end = doc_node.lineno - 1
+            body_start = node.body[1].lineno - 1
+            body_end = min(end, body_start + max_body_lines)
+            return [(start, sig_end), (body_start, body_end)]
+    return [(start, min(end, start + max_body_lines + 4))]
+
+
 def _ast_relevant_excerpt(text: str, keywords: set[str], cap: int) -> str:
     """Extract verbatim class/method bodies matching keywords via AST, skipping import headers."""
     lines = text.splitlines()
@@ -138,12 +162,23 @@ def _ast_relevant_excerpt(text: str, keywords: set[str], cap: int) -> str:
             )
             if node.name.startswith("_"):
                 hits -= 2
-            candidates.append((hits, node.lineno - 1, node.end_lineno or node.lineno))
+            for s, e in _span_without_long_docstring(lines, node):
+                candidates.append((hits, s, e))
         elif isinstance(node, ast.ClassDef):
             cls_start = node.lineno - 1
-            header_end = min((node.end_lineno or node.lineno), cls_start + 8)
-            cls_hit = 3 if any(kw in node.name.lower() for kw in keywords) else 0
-            candidates.append((cls_hit, cls_start, header_end))
+            first_method_line = next(
+                (
+                    c.lineno - 1
+                    for c in node.body
+                    if isinstance(c, (ast.FunctionDef, ast.AsyncFunctionDef))
+                ),
+                node.end_lineno or node.lineno,
+            )
+            header_end = min(first_method_line, cls_start + 8)
+            cls_name_l = node.name.lower()
+            cls_hit = 6 if cls_name_l in keywords else (3 if any(kw in cls_name_l for kw in keywords) else 0)
+            if header_end > cls_start:
+                candidates.append((cls_hit, cls_start, header_end))
             for child in node.body:
                 if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     end_l = child.end_lineno or child.lineno
@@ -151,9 +186,10 @@ def _ast_relevant_excerpt(text: str, keywords: set[str], cap: int) -> str:
                     hits = cls_hit + sum(2 for kw in keywords if kw in child.name.lower()) + sum(
                         1 for kw in keywords if kw in seg.lower()
                     )
-                    if child.name == "__init__":
+                    if child.name == "__init__" and cls_hit > 0:
                         hits += 2
-                    candidates.append((hits, child.lineno - 1, min(end_l, child.lineno + 32)))
+                    for s, e in _span_without_long_docstring(lines, child):
+                        candidates.append((hits, s, e))
 
     candidates.sort(key=lambda item: (-item[0], item[1]))
     chosen_ranges: list[tuple[int, int]] = []
@@ -161,18 +197,20 @@ def _ast_relevant_excerpt(text: str, keywords: set[str], cap: int) -> str:
     for hits, start, end in candidates:
         if hits <= 0 and chosen_ranges:
             continue
-        block_lines = min(end, start + 35)
+        block_lines = min(end, start + 38)
+        if any(s <= start and block_lines <= e for s, e in chosen_ranges):
+            continue
         cost = sum(len(lines[i]) + 1 for i in range(start, block_lines)) + 25
         if chosen_ranges and used + cost > cap:
             continue
         chosen_ranges.append((start, block_lines))
         used += cost
-        if used >= cap or len(chosen_ranges) >= 6:
+        if used >= cap or len(chosen_ranges) >= 10:
             break
 
     if not chosen_ranges and candidates:
         _, s, e = candidates[0]
-        chosen_ranges.append((s, min(e, s + 35)))
+        chosen_ranges.append((s, min(e, s + 38)))
 
     chosen_ranges.sort()
     parts = [f"# Lines {s + 1}-{e}\n" + "\n".join(lines[s:e]) for s, e in chosen_ranges]
@@ -183,8 +221,8 @@ def select_relevant_repo_context(
     sandbox: RoleSandbox,
     query_text: str,
     *,
-    max_total_chars: int = 6200,
-    file_cap_chars: int = 2800,
+    max_total_chars: int = 5600,
+    file_cap_chars: int = 2600,
 ) -> str:
     """Build a compact, query-scored snippet of public repository sources inside a sandbox."""
     all_py = [
@@ -241,6 +279,10 @@ def select_relevant_repo_context(
             score += 35
         if stem == "types" and kw_set & {"paramtype", "type", "choice", "convert", "parameter", "list"}:
             score += 30
+        if stem == "decorators" and kw_set & {"option", "argument", "command", "group", "decorator"}:
+            score += 28
+        if stem == "exceptions" and kw_set & {"error", "usageerror", "exception", "abort"}:
+            score += 20
         if stem == "formatting" and kw_set & {"help", "formatter", "wrap", "usage"}:
             score += 30
         if stem == "shell_completion" and kw_set & {"completion", "complete", "bash", "zsh", "fish", "shell"}:

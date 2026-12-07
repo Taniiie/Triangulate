@@ -11,7 +11,12 @@ import httpx
 import pytest
 from harbor.models.task.task import Task
 
-from triangulate.agents.implementer import SolutionPatch, generate_oracle_and_implementations
+from triangulate.agents.implementer import (
+    SolutionPatch,
+    apply_patch_to_workdir,
+    generate_implementation,
+    generate_oracle_and_implementations,
+)
 from triangulate.agents.sandbox import create_triangulation_sandboxes
 from triangulate.agents.test_writer import generate_tests
 from triangulate.certificate import build_certificate, write_certificate
@@ -390,3 +395,129 @@ def test_triangulation_disagreement_amends_and_discards(tmp_path: Path) -> None:
     assert gate_res.status == GateStatus.FAIL
     assert matrix.full_agreement is False
     assert matrix.implementers_agree == "2/3"
+
+
+def test_triangulation_amendment_error_fails_gracefully(tmp_path: Path) -> None:
+    cfg = _cfg(tmp_path, max_amend=1)
+    base_repo, cand, spec = _mini_repo_and_spec(tmp_path)
+    sandboxes = create_triangulation_sandboxes(
+        cfg.paths.workspace_dir / "sandboxes",
+        cand.candidate_id,
+        base_repo,
+        spec,
+        n_implementers=3,
+    )
+    test_file = sandboxes["test_writer"].write_text(
+        "test_fail_to_pass.py",
+        "from mini import parse_seconds\n\ndef test_m():\n    '''[R1]'''\n    assert parse_seconds('2m') == 120\n",
+    )
+    good_patch = SolutionPatch(
+        role="oracle",
+        model="m",
+        temperature=0.0,
+        prompt_style="canonical",
+        patch_diff=(
+            "diff --git a/src/mini/__init__.py b/src/mini/__init__.py\n"
+            "--- a/src/mini/__init__.py\n"
+            "+++ b/src/mini/__init__.py\n"
+            "@@ -1,2 +1,4 @@\n"
+            " def parse_seconds(val: str) -> int:\n"
+            "+    if val.endswith('m'):\n"
+            "+        return int(val[:-1]) * 60\n"
+            "     return int(val)\n"
+        ),
+        files_changed=["src/mini/__init__.py"],
+    )
+    bad_patch = good_patch.model_copy(
+        update={
+            "role": "implementer_1",
+            "patch_diff": good_patch.patch_diff.replace("* 60", "* 10"),
+        }
+    )
+
+    def handler(req: httpx.Request) -> httpx.Response:
+        body = json.loads(req.content.decode("utf-8"))
+        sys_text = body.get("system", "")
+        if "classify disagreements" in sys_text:
+            payload: dict[str, object] = {
+                "classification": "solution_wrong",
+                "reason": "implementer_1 wrong",
+            }
+        else:
+            payload = {
+                "edits": [
+                    {
+                        "path": "src/mini/__init__.py",
+                        "find": "NON_EXISTENT_ANCHOR",
+                        "replace": "pass",
+                    }
+                ]
+            }
+        return httpx.Response(200, json={"content": [{"type": "text", "text": json.dumps(payload)}]})
+
+    llm = LLMClient(cfg, transport=httpx.MockTransport(handler), env={"ANTHROPIC_API_KEY": "k"})
+    gate_res, matrix, *_ = run_triangulation(
+        cand,
+        spec,
+        test_file,
+        good_patch,
+        [
+            bad_patch,
+            good_patch.model_copy(update={"role": "implementer_2"}),
+            good_patch.model_copy(update={"role": "implementer_3"}),
+        ],
+        sandboxes,
+        base_repo,
+        cfg,
+        llm,
+        python_exe=sys.executable,
+        run_pass_to_pass=False,
+    )
+    assert gate_res.status == GateStatus.FAIL
+    assert "aborted during round 1 amendment" in gate_res.reason
+    assert matrix.implementers_agree == "2/3"
+    assert (cfg.paths.evidence_dir / cand.candidate_id / "agreement_matrix.json").is_file()
+
+
+def test_relative_workspace_paths_and_list_edits_payload(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)
+    cfg = load_config(
+        overrides={
+            "llm": {"provider": "anthropic", "cache_dir": "llm_cache"},
+            "paths": {
+                "workspace_dir": "rel_work",
+                "out_dir": "out",
+                "evidence_dir": "evidence",
+                "ledger_path": "evidence/ledger.sqlite3",
+                "manual_fixes_path": "evidence/manual_fixes.md",
+            },
+        },
+        env={},
+    )
+    _, cand, spec = _mini_repo_and_spec(tmp_path)
+    rel_base = Path("mini_repo")
+    sandboxes = create_triangulation_sandboxes(
+        Path("rel_work/sandboxes"), cand.candidate_id, rel_base, spec, n_implementers=1
+    )
+    list_payload = [
+        {
+            "edits": [
+                {
+                    "path": "src/mini/__init__.py",
+                    "find": "return int(val)",
+                    "replace": "return int(val[:-1]) * 60 if val.endswith('m') else int(val)",
+                }
+            ]
+        }
+    ]
+
+    def handler(_req: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={"content": [{"type": "text", "text": json.dumps(list_payload)}]})
+
+    llm = LLMClient(cfg, transport=httpx.MockTransport(handler), env={"ANTHROPIC_API_KEY": "k"})
+    patch = generate_implementation(llm, "oracle", spec, sandboxes["oracle"])
+    applied_dir = apply_patch_to_workdir(rel_base, Path("rel_work/applied"), patch.patch_diff)
+    assert applied_dir.is_absolute()
+    assert "endswith('m')" in (applied_dir / "src/mini/__init__.py").read_text(encoding="utf-8")

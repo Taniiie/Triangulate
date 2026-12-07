@@ -7,16 +7,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from triangulate.agents.implementer import (
+    ImplementationError,
     SolutionPatch,
     apply_patch_to_workdir,
     generate_implementation,
 )
 from triangulate.agents.sandbox import RoleSandbox
-from triangulate.agents.spec_writer import amend_spec
-from triangulate.agents.test_writer import repair_tests
+from triangulate.agents.spec_writer import SpecLintError, amend_spec
+from triangulate.agents.test_writer import TestAuditError, repair_tests
 from triangulate.config import TriangulateConfig
 from triangulate.llm.cache import LLMMessage
-from triangulate.llm.client import LLMClient
+from triangulate.llm.client import LLMClient, LLMProviderError
 from triangulate.llm.json_utils import parse_llm_json
 from triangulate.logging_utils import get_logger
 from triangulate.repo.pin import parse_pytest_json_report
@@ -52,9 +53,9 @@ def _evaluate_solution(
     run_pass_to_pass: bool,
     runner: RunnerFn,
 ) -> SolutionRunOutcome:
-    workdir = exec_root / role
+    workdir = (exec_root / role).resolve()
     try:
-        apply_patch_to_workdir(base_repo_dir, workdir, patch.patch_diff, runner=runner)
+        workdir = apply_patch_to_workdir(base_repo_dir, workdir, patch.patch_diff, runner=runner)
     except Exception as exc:
         return SolutionRunOutcome(
             role=role,
@@ -67,9 +68,9 @@ def _evaluate_solution(
             stdout_excerpt=str(exc)[:400],
         )
 
-    staged_test = workdir / "_triangulate_fail_to_pass_test.py"
+    staged_test = (workdir / "_triangulate_fail_to_pass_test.py").resolve()
     staged_test.write_text(test_file_path.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
-    report_file = exec_root / f"{role}_f2p_report.json"
+    report_file = (exec_root / f"{role}_f2p_report.json").resolve()
 
     env = {"PYTHONPATH": str((workdir / "src").resolve())} if (workdir / "src").is_dir() else {"PYTHONPATH": str(workdir.resolve())}
     f2p_res = runner(
@@ -78,6 +79,8 @@ def _evaluate_solution(
             "-m",
             "pytest",
             str(staged_test),
+            "-W",
+            "ignore::pytest.PytestUnknownMarkWarning",
             "--json-report",
             f"--json-report-file={report_file}",
             "-q",
@@ -96,7 +99,7 @@ def _evaluate_solution(
 
     p2p_ok = True
     if run_pass_to_pass and parsed.failed == 0 and parsed.errors == 0:
-        p2p_report = exec_root / f"{role}_p2p_report.json"
+        p2p_report = (exec_root / f"{role}_p2p_report.json").resolve()
         runner(
             [
                 python_exe,
@@ -202,6 +205,7 @@ def run_triangulation(
     current_oracle = oracle_patch
     current_impls = list(impl_patches)
 
+    abort_reason: str | None = None
     last_matrix: AgreementMatrix | None = None
     for round_num in range(1, max_rounds + 2):
         exec_root = config.paths.workspace_dir / "triangulate_exec" / candidate.candidate_id / f"r{round_num}"
@@ -257,7 +261,17 @@ def run_triangulation(
                 ledger.upsert_candidate(run_id, candidate, status="triangulated")
             return gate_res, matrix, current_spec, current_test_path, current_oracle, current_impls
 
-        classification, cls_reason = _classify_disagreement(llm, current_spec, outcomes)
+        try:
+            classification, cls_reason = _classify_disagreement(llm, current_spec, outcomes)
+        except (LLMProviderError, ValueError) as exc:
+            logger.warning(
+                "triangulation_classifier_error",
+                candidate_id=candidate.candidate_id,
+                round_num=round_num,
+                error=str(exc),
+            )
+            classification = "spec_ambiguous"
+            cls_reason = f"Classifier fallback due to error: {exc}"
         matrix = AgreementMatrix(
             candidate_id=candidate.candidate_id,
             round_num=round_num,
@@ -280,58 +294,95 @@ def run_triangulation(
             for o in outcomes
             if not o.passed_all
         )
-        if classification == "spec_ambiguous":
-            current_spec = amend_spec(
-                llm, current_spec, candidate, feedback, internal_symbols=internal_symbols
-            )
-            for sbox in sandboxes.values():
-                if sbox.role != "cheater":
-                    sbox.write_text("instruction.md", current_spec.instruction_markdown)
-            current_test_path, _ = repair_tests(
-                llm, current_spec, sandboxes["test_writer"], feedback
-            )
-            current_oracle = generate_implementation(
-                llm, "oracle", current_spec, sandboxes["oracle"], runner=runner
-            )
-            current_impls = [
-                generate_implementation(
-                    llm, p.role, current_spec, sandboxes[p.role], runner=runner
+        try:
+            if classification == "spec_ambiguous":
+                current_spec = amend_spec(
+                    llm, current_spec, candidate, feedback, internal_symbols=internal_symbols
                 )
-                for p in current_impls
-            ]
-        elif classification == "test_over_strict":
-            current_test_path, _ = repair_tests(
-                llm, current_spec, sandboxes["test_writer"], feedback
-            )
-        else:
-            # solution_wrong: regenerate failing solutions only
-            failing_roles = {o.role for o in outcomes if not o.passed_all}
-            if "oracle" in failing_roles:
+                for sbox in sandboxes.values():
+                    if sbox.role != "cheater":
+                        sbox.write_text("instruction.md", current_spec.instruction_markdown)
+                current_test_path, _ = repair_tests(
+                    llm, current_spec, sandboxes["test_writer"], feedback
+                )
                 current_oracle = generate_implementation(
-                    llm, "oracle", current_spec, sandboxes["oracle"], feedback=feedback, runner=runner
+                    llm,
+                    "oracle",
+                    current_spec,
+                    sandboxes["oracle"],
+                    feedback=feedback,
+                    runner=runner,
                 )
-            current_impls = [
-                generate_implementation(
-                    llm, p.role, current_spec, sandboxes[p.role], feedback=feedback, runner=runner
+                current_impls = [
+                    generate_implementation(
+                        llm,
+                        p.role,
+                        current_spec,
+                        sandboxes[p.role],
+                        feedback=feedback,
+                        runner=runner,
+                    )
+                    for p in current_impls
+                ]
+            elif classification == "test_over_strict":
+                current_test_path, _ = repair_tests(
+                    llm, current_spec, sandboxes["test_writer"], feedback
                 )
-                if p.role in failing_roles
-                else p
-                for p in current_impls
-            ]
+            else:
+                # solution_wrong: regenerate failing solutions only
+                failing_roles = {o.role for o in outcomes if not o.passed_all}
+                if "oracle" in failing_roles:
+                    current_oracle = generate_implementation(
+                        llm,
+                        "oracle",
+                        current_spec,
+                        sandboxes["oracle"],
+                        feedback=feedback,
+                        runner=runner,
+                    )
+                current_impls = [
+                    generate_implementation(
+                        llm,
+                        p.role,
+                        current_spec,
+                        sandboxes[p.role],
+                        feedback=feedback,
+                        runner=runner,
+                    )
+                    if p.role in failing_roles
+                    else p
+                    for p in current_impls
+                ]
+        except (
+            SpecLintError,
+            TestAuditError,
+            ImplementationError,
+            LLMProviderError,
+            ValueError,
+        ) as exc:
+            logger.warning(
+                "triangulation_amendment_failed",
+                candidate_id=candidate.candidate_id,
+                round_num=round_num,
+                error=str(exc),
+            )
+            abort_reason = f"Triangulation aborted during round {round_num} amendment: {exc}"
+            break
 
     assert last_matrix is not None
     (evidence_dir / "agreement_matrix.json").write_text(
         last_matrix.model_dump_json(indent=2), encoding="utf-8"
+    )
+    reason = abort_reason or (
+        f"Triangulation failed after {max_rounds} amendment round(s): "
+        f"{last_matrix.classification} ({last_matrix.classification_reason})"
     )
     fail_res = GateResult(
         gate_name="triangulate",
         candidate_id=candidate.candidate_id,
         status=GateStatus.FAIL,
         score=0.0,
-        reason=(
-            f"Triangulation failed after {max_rounds} amendment round(s): "
-            f"{last_matrix.classification} ({last_matrix.classification_reason})"
-        ),
+        reason=reason,
         details={"agree": last_matrix.implementers_agree},
     )
     if ledger is not None and run_id is not None:
