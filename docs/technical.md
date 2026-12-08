@@ -1,7 +1,7 @@
 # Triangulate — Technical Documentation
 
-**Author:** Nilesh Sahoo (`nileshsahoo837@gmail.com`)  
-**Repository:** `https://github.com/1Nilesh0837/Triangulate`
+**Author:** Taniya (`tanniii3377@gmail.com`)  
+**Repository:** `https://github.com/Taniiie/Triangulate`
 
 ## 1. Architecture Overview
 Triangulate is an Eval Assurance coding-task factory that generates Harbor 0.25.x feature-development tasks from a pinned open-source commit (`pallets/click` tag `8.5.1`, full SHA `cf19179e8e2fd54c601378cec9e0d21bb12b6fb1`). Every shipped task must clear 8 fail-closed gates and emits a machine-checkable `certificate.json` plus a static HTML report (`evidence/report/index.html`).

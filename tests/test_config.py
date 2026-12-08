@@ -12,7 +12,7 @@ from triangulate.config import ConfigError, LLMProvider, load_config
 def test_default_config_loads_and_declares_all_roles() -> None:
     cfg = load_config(env={})
 
-    assert cfg.project.author == "Nilesh Sahoo"
+    assert cfg.project.author == "Taniya"
     assert cfg.repo.name == "click"
     assert cfg.repo.commit == "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1"
     assert cfg.repo.is_full_sha is True

@@ -9,7 +9,7 @@ description = "Eval Assurance coding-task factory producing Harbor 0.25.x tasks 
 readme = "README.md"
 requires-python = ">=3.12"
 authors = [
-  { name = "Nilesh Sahoo", email = "nileshsahoo837@gmail.com" },
+  { name = "Taniya", email = "tanniii3377@gmail.com" },
 ]
 dependencies = [
   "coverage>=7.6.0",

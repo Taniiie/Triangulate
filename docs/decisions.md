@@ -15,7 +15,7 @@
 5. **Top-level `adapters/` package**:
    - Kept `adapters/` at repository root as specified in the repo layout (`adapters/click.py`, `zod.py`, `jsoncpp.py`) and configured both `src/triangulate` and `adapters` in `pyproject.toml` so both install cleanly.
 6. **Project Ownership & Author Metadata**:
-   - All project metadata, documentation, and generated Harbor `[task].authors` default to `Nilesh Sahoo <nileshsahoo837@gmail.com>`.
+   - All project metadata, documentation, and generated Harbor `[task].authors` default to `Taniya <tanniii3377@gmail.com>`.
 
 ## 2026-12-05 — Phase 1: Pin and Build
 

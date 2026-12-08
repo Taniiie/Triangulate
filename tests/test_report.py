@@ -115,7 +115,7 @@ def test_static_html_report_renders_certificates_failures_and_zero_external_urls
 
     assert rendered.is_file()
     html = rendered.read_text(encoding="utf-8")
-    assert "Nilesh Sahoo" in html
+    assert "Taniya" in html
     assert "How to Read This Validity Certificate" in html
     assert "task_01" in html
     assert "Duration parameter type" in html

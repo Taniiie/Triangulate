@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Triangulate — Eval Assurance Factory for Verified AI Coding Tasks</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <span class="brand-mark">Δ</span>
+        <span>Triangulate</span>
+      </div>
+      <nav class="nav-links">
+        <a href="#failure-modes">Why Triangulate</a>
+        <a href="#pipeline">8-Stage Pipeline</a>
+        <a href="#ledger">Audit Ledger</a>
+        <a href="#certificate">Validity Certificate</a>
+        <a href="#quickstart">CLI &amp; Architecture</a>
+        <a class="btn btn-primary btn-sm" href="https://github.com/Taniiie/Triangulate" target="_blank" rel="noopener noreferrer">GitHub Repo</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="container">
+    <section class="hero">
+      <div class="pill-row">
+        <span class="pill pill-pass">✓ pytest: 40 passed (1 Docker-skipped)</span>
+        <span class="pill pill-pass">✓ mypy --strict: 49 files / 0 issues</span>
+        <span class="pill pill-pass">✓ ruff: 0 issues</span>
+        <span class="pill pill-accent">Harbor 0.25.0 • schema v1.4</span>
+        <span class="pill">Python 3.12+</span>
+      </div>
+      <h1>Eval Assurance Factory for Verified, Contamination-Free AI Coding Tasks</h1>
+      <p class="hero-sub">
+        Pin an exact 40-character commit SHA. Synthesize black-box specs and clause-traced tests in isolated sandboxes.
+        Cross-verify across an Oracle and <em>N=3</em> diverse implementers with zero cross-visibility.
+        Harden with diff-scoped AST mutations, seeded Hypothesis twins, and adversarial cheater probes.
+      </p>
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#pipeline">Explore 8-Stage Pipeline</a>
+        <a class="btn" href="#ledger">Inspect Live Audit Telemetry</a>
+        <a class="btn" href="#certificate">Validity Certificate Schema</a>
+      </div>
+
+      <div class="kpi-grid" id="kpi-grid">
+        <div class="kpi-card">
+          <div class="kpi-label">Target Baseline (pallets/click)</div>
+          <div class="kpi-value" id="kpi-baseline">2,351 passed</div>
+          <div class="kpi-meta" id="kpi-baseline-meta">0 failed • 107 skipped • cf19179e8e2f</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Recorded Pipeline Runs</div>
+          <div class="kpi-value" id="kpi-runs">—</div>
+          <div class="kpi-meta" id="kpi-runs-meta">SQLite resumable audit trail</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Scout Feature Proposals</div>
+          <div class="kpi-value" id="kpi-cands">—</div>
+          <div class="kpi-meta" id="kpi-cands-meta">Across 6 behavioural axes</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label">Fail-Closed Gate Rejections</div>
+          <div class="kpi-value" id="kpi-failures">—</div>
+          <div class="kpi-meta" id="kpi-failures-meta">Preserved in failure_cases.json</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="failure-modes">
+      <div class="section-header">
+        <div>
+          <h2>Five Benchmark Failure Modes Eliminated</h2>
+          <p>Every gate fails closed—ambiguous, contaminated, weak, or flaky tasks are quarantined in the failure ledger rather than shipped.</p>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Failure Mode</th>
+              <th>What Breaks in Practice</th>
+              <th>How Triangulate Eliminates It</th>
+              <th>Certificate Proof</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>Training Data Contamination</strong></td>
+              <td>Tasks mirror already-shipped features or leaked upstream PRs.</td>
+              <td>Pins exact 40-char commit SHA, scans <code>git tag</code>, <code>git log</code>, <code>CHANGES.md</code> &amp; <code>HEAD</code>, plus LLM novelty vetting.</td>
+              <td><code>novelty_verified: true</code></td>
+            </tr>
+            <tr>
+              <td><strong>Ambiguous Specifications</strong></td>
+              <td>Multiple valid interpretations exist; hidden tests pick one silently.</td>
+              <td><strong>Blind Triangulation:</strong> Spec Writer, Test Writer, Oracle &amp; 3 Implementers run in isolated <code>RoleSandbox</code> copies.</td>
+              <td><code>solutions_agree: "3/3"</code></td>
+            </tr>
+            <tr>
+              <td><strong>Over-Strict &amp; Untraced Tests</strong></td>
+              <td>Hidden assertions reject valid code for unstated internal details.</td>
+              <td>Black-box spec linter rejects private symbol leaks; AST check forces every <code>test_*</code> to cite one clause <code>R1..Rn</code>.</td>
+              <td><code>spec_clauses: [...]</code></td>
+            </tr>
+            <tr>
+              <td><strong>Weak Suites &amp; Reward Hacking</strong></td>
+              <td>Agents hardcode literal test outputs without solving the specification.</td>
+              <td>Diff-scoped AST mutation (&ge;90% kill rate), seeded Hypothesis twin tests, and an adversarial Cheater Probe.</td>
+              <td><code>mutants_killed_pct</code>, <code>cheater_failed</code></td>
+            </tr>
+            <tr>
+              <td><strong>Broken / Flaky Task Packages</strong></td>
+              <td>Tasks auto-pass unpatched, fail oracle, or flake nondeterministically.</td>
+              <td>Harbor <code>0.25.0</code> containerized checks: <code>nop</code> (0.0), <code>oracle</code> (1.0), and <code>K=3</code> flake reruns with zero variance.</td>
+              <td><code>nop: 0.0</code>, <code>oracle: 1.0</code>, <code>flakes: "0/3"</code></td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="pipeline">
+      <div class="section-header">
+        <div>
+          <h2>Interactive 8-Stage Pipeline Explorer</h2>
+          <p>Click any stage below to inspect its contract, workspace isolation boundary, and implementation module.</p>
+        </div>
+      </div>
+      <div class="pipeline-rail" id="pipeline-rail"></div>
+      <div class="stage-detail" id="stage-detail"></div>
+    </section>
+
+    <section class="section" id="ledger">
+      <div class="section-header">
+        <div>
+          <h2>Live Project Audit &amp; Ledger Explorer</h2>
+          <p>Real telemetry exported directly from <code>evidence/ledger.sqlite3</code>, <code>evidence/failure_cases.json</code>, and role sandboxes.</p>
+        </div>
+        <span class="badge badge-info" id="featured-run-badge">Run: click-42-20261207T063608Z-e16dc7</span>
+      </div>
+
+      <div class="callout callout-warn">
+        <strong>Honest Certification Status:</strong> All metrics below come directly from real recorded <code>pallets/click</code> runs in the local ledger (32 runs, 210 proposals, 108 novelty passes, 141 fail-closed rejections). Because live Docker Harbor execution requires a local Docker daemon and uninterrupted LLM API quota, <code>0</code> tasks have completed Stage 8 Docker certification on this host yet—the factory fails closed instead of fabricating certificates.
+      </div>
+
+      <div class="grid-2" style="margin-bottom: 1.25rem;">
+        <div class="kpi-card">
+          <div class="kpi-label" style="margin-bottom: 0.7rem;">Proposals Across 6 Behavioural Axes (n=210)</div>
+          <div id="axis-bars"></div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" style="margin-bottom: 0.7rem;">Fail-Closed Rejections by Gate Stage (n=141)</div>
+          <div id="failure-bars"></div>
+        </div>
+      </div>
+
+      <div class="tabs" role="tablist">
+        <button class="tab-btn active" data-tab="tab-candidates">Scout &amp; Novelty Audit (10)</button>
+        <button class="tab-btn" data-tab="tab-triangulation">Blind Triangulation &amp; Specs</button>
+        <button class="tab-btn" data-tab="tab-failures">Failure Ledger (<span id="failure-tab-count">0</span>)</button>
+        <button class="tab-btn" data-tab="tab-runs">Run History (15)</button>
+      </div>
+
+      <div class="tab-panel active" id="tab-candidates">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>ID</th>
+                <th>Feature Proposal</th>
+                <th>Axis</th>
+                <th>Public Extension Points</th>
+                <th>Outcome</th>
+                <th>Novelty / Gate Evidence</th>
+              </tr>
+            </thead>
+            <tbody id="candidates-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-triangulation">
+        <div class="toolbar">
+          <div class="filter-group" id="tri-cand-selector">
+            <button class="filter-chip active" data-cid="cand_01">cand_01: Dynamic Parameter Validation</button>
+            <button class="filter-chip" data-cid="cand_02">cand_02: Command Aliases</button>
+          </div>
+          <div class="filter-group" id="tri-round-selector"></div>
+        </div>
+        <div class="grid-2">
+          <div>
+            <h3 style="margin-top:0;font-size:1rem;">Generated Black-Box Specification (<code>instruction.md</code>)</h3>
+            <div class="spec-box" id="spec-viewer"></div>
+          </div>
+          <div>
+            <h3 style="margin-top:0;font-size:1rem;">Agreement Matrix &amp; Triage Decision</h3>
+            <div id="matrix-meta"></div>
+            <div class="matrix-grid" id="matrix-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-failures">
+        <div class="toolbar">
+          <div class="filter-group" id="failure-stage-filters">
+            <button class="filter-chip active" data-stage="all">All Stages</button>
+            <button class="filter-chip" data-stage="novelty">novelty</button>
+            <button class="filter-chip" data-stage="spec">spec</button>
+            <button class="filter-chip" data-stage="blind_build">blind_build</button>
+          </div>
+          <input type="search" class="search-input" id="failure-search" placeholder="Search candidate or reason...">
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Candidate</th>
+                <th>Stage</th>
+                <th>Fail-Closed Reason</th>
+                <th>Timestamp</th>
+              </tr>
+            </thead>
+            <tbody id="failures-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="tab-panel" id="tab-runs">
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Run ID</th>
+                <th>Repo</th>
+                <th>Provider</th>
+                <th>Status</th>
+                <th>Candidates</th>
+                <th>Gates</th>
+                <th>Failures</th>
+                <th>Started</th>
+              </tr>
+            </thead>
+            <tbody id="runs-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="certificate">
+      <div class="section-header">
+        <div>
+          <h2>Validity Certificate &amp; Harbor 0.25.0 Package Contract</h2>
+          <p>Every shipped task package in <code>out/task_01..k/</code> conforms to Harbor <code>schema_version = "1.4"</code> and emits a machine-checkable <code>certificate.json</code>.</p>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <h3 style="margin-top:0;font-size:1rem;"><code>certificate.json</code> Schema Contract</h3>
+          <pre class="code-block">{
+  "task_id": "task_01",
+  "repo": "click",
+  "base_commit": "cf19179e8e2fd54c601378cec9e0d21bb12b6fb1",
+  "nop": 0.0,
+  "oracle": 1.0,
+  "solutions_agree": "3/3",
+  "mutants_killed_pct": 94.5,
+  "twin_tests_pass": true,
+  "cheater_failed": true,
+  "flakes": "0/3",
+  "novelty_verified": true,
+  "spec_clauses": ["R1", "R2", "R3"],
+  "tool_versions": { "harbor": "0.25.0", "python": "3.12" },
+  "models_declared": { "scout": "...", "implementers": ["..."] }
+}</pre>
+        </div>
+        <div>
+          <h3 style="margin-top:0;font-size:1rem;">Harbor 0.25.0 Output Package Layout</h3>
+          <pre class="code-block">out/
+└── task_01/
+    ├── task.toml               # schema_version = "1.4"
+    ├── instruction.md          # Black-box clauses R1..Rn
+    ├── certificate.json        # Machine-checkable proof
+    ├── environment/
+    │   ├── Dockerfile          # Pinned Python 3.12 + base SHA
+    │   └── repo/               # Clean git repo (no upstream leaks)
+    ├── solution/
+    │   ├── solve.sh            # Applies /solution/oracle.patch
+    │   └── oracle.patch
+    └── tests/
+        ├── test.sh             # Writes /logs/verifier/reward.txt
+        ├── test_outputs.py     # Clause-traced pytest suite
+        └── test_twins.py       # Seeded Hypothesis twins</pre>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="quickstart">
+      <div class="section-header">
+        <div>
+          <h2>CLI Quickstart, Verification &amp; Extensible Adapters</h2>
+          <p>Verified locally on Python 3.12.16 with <code>ruff</code>, <code>mypy --strict</code>, and <code>pytest</code>.</p>
+        </div>
+      </div>
+      <div class="grid-2">
+        <div>
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.5rem;">
+            <strong style="font-size:0.95rem;">Run the Factory &amp; Render Report</strong>
+            <button class="btn btn-sm" id="copy-cli-btn">Copy Commands</button>
+          </div>
+          <pre class="code-block" id="cli-snippet">uv venv --python 3.12 .venv
+uv pip install --python .venv\Scripts\python.exe -e ".[dev]"
+
+# Verify lint, strict typing &amp; unit tests
+python -m ruff check src adapters tests
+python -m mypy src adapters tests
+python -m pytest -v
+
+# Execute the 8-stage pipeline &amp; render static HTML dashboard
+triangulate run --repo click --commit cf19179e8e2fd54c601378cec9e0d21bb12b6fb1 --tasks 5
+triangulate report</pre>
+        </div>
+        <div>
+          <strong style="display:block;font-size:0.95rem;margin-bottom:0.5rem;">Verified Engineering Checks &amp; Adapters</strong>
+          <ul class="kv-list">
+            <li><strong>Ruff Lint:</strong> <span class="badge badge-pass">PASS</span> 0 issues across <code>src</code>, <code>adapters</code>, <code>tests</code></li>
+            <li><strong>Mypy Strict:</strong> <span class="badge badge-pass">PASS</span> 49 source files checked, 0 errors</li>
+            <li><strong>Pytest Suite:</strong> <span class="badge badge-pass">40 PASSED</span> (1 Docker-only test skipped cleanly)</li>
+            <li><strong>Providers:</strong> <code>anthropic</code>, <code>openai-compatible</code> (Groq / OpenAI / Ollama), and deterministic SHA-256 disk <code>replay</code></li>
+            <li><strong>Adapters:</strong> Full Python/pytest (<code>adapters/click.py</code>) + TypeScript (<code>zod.py</code>) &amp; C++ (<code>jsoncpp.py</code>) scaffolds</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <footer>
+      Triangulate Eval Assurance Factory • Built by Taniya • Static Hackathon Showcase backed by real SQLite &amp; JSON ledger artifacts
+    </footer>
+  </main>
+
+  <script src="./app.js"></script>
+</body>
+</html>

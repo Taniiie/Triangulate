@@ -75,7 +75,7 @@ flowchart LR
 
 ### 1. Clone & Install
 ```bash
-git clone https://github.com/1Nilesh0837/Triangulate.git
+git clone https://github.com/Taniiie/Triangulate.git
 cd Triangulate
 
 uv venv --python 3.12 .venv
@@ -277,6 +277,6 @@ Real Docker container integration tests are marked `@pytest.mark.docker` (`pytes
 
 <div align="center">
 
-Built by **Nilesh Sahoo** (`nileshsahoo837@gmail.com`) • [GitHub Repository](https://github.com/1Nilesh0837/Triangulate)
+Built by **Taniya** (`tanniii3377@gmail.com`) • [GitHub Repository](https://github.com/Taniiie/Triangulate)
 
 </div>
